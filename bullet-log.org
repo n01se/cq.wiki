@@ -30,6 +30,28 @@ Maybe don't complain (Clojure complains on empty vectors for update, and we hate
   jq/cq give us a different way to describe partial-wholes: compare to lazy seq pipelines and transducers?
 
 * Daily
+** 2021-02-26
+o Discussed the flattening behavior of sequences in [vector] constructors
+o Do we want to lift vector to get combinatorics and multiple returns?
+  And leave [] to act like jq (ie. [& ...])
+  jq carefully documents the "collecting" behavior of arrays, but doesn't call
+  out that you have lost the ability to return multiple vectors.
+  The language needs both exploding (jq's `combinations`) and collecting (jq's [])
+  How do we want to provide these?
+    We could expose combinations and keep our [] like jq
+    We could expose list and/or vector for exploding (aligns well with only-explicit .) and for collecting...
+      ...something like into?  `collect-into`  ...but no way to collect into a lazy-seq
+    . Make [] act like lifted vector (abandon jq)
+    . Write collect-into (ignore lazy-seqs for now); make combinations from target collection?
+o Discovered jq's `combinations`
+o Discussed, again, the possiblity of having none of our cq functions directly
+  use the threaded value. Still pass it through to arg mfs.
+  Are there any examples where it's really important to follow jq here? We
+  haven't thought of any. Got one! You don't have to define behavior of a stream
+  arg because threaded value can't be a stream
+  . update all fns and the jq-compiler to abandon all implicit threaded args
+. fix t61
+o Docs should be clear about which args are used for navs vs not
 ** 2021-02-25
 o Discussed names of invoke (), eval, navigate
 o Reviewed assign
@@ -38,3 +60,5 @@ o Discussed value of pairing vs code reviews
 o Discussed bullet journaling method
 o [[How shall we communicate about this project?]]
 o Discussed [[modify on non-paths]]
+o Discovered jq is inconsistent in cartesian-product order: slice vs + vs {} ???
+  so, we need a cartesian-product-> and cartesian-product-<-, if we want to follow jq
