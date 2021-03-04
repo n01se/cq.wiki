@@ -30,6 +30,68 @@ Maybe don't complain (Clojure complains on empty vectors for update, and we hate
   jq/cq give us a different way to describe partial-wholes: compare to lazy seq pipelines and transducers?
 
 * Daily
+** 2021-03-03
+o Attempted to make macro | just rebind ., with no mapcat
+  Found that this then requires many other things to do it themselves. Default lifted fns are fine, as they use combinations on args, possibly including . but it doesn't really matter.
+  However, & needs to mapcat (see t3).  and.. others? I think? I forget. What
+  was the problem?
+  - Ah, but & doesn't just need to mapcat, it also needs to be a macro so it can "see" the implicit . arg.  Surely better if things that can be functions are, and there are fewer macros.
+  - Ok, we're not sure this is quite right. But we believe that switching | back to non-mapcat will only effect a few list-aware functions (&, modify, ... ?)  So we're postponing this decision for now -- maybe later we can add another metadata flag to tell go* to pass in . as a first arg so that & can be a mapcatting fn and not a macro.
+o With auto-lift, why do we want to collide/overwrite Clojure's get?
+  To avoid explaing why all other Clojure word are autolifted by get is replaced, we can:
+  - provide nav/nth and nav/get with Clojure-like semantics for each
+  - provide fancy short new nav fn that works across lists and maps; new semantics, new short name, "feels" like jq but doesn't have to follow slavishly as we can provide jq-get to do that.
+** 2021-03-02
+o Is "invoke" more like "read" than "eval"?
+  but read is char-stream->structured data, so not quite.
+  Maybe more like "macroexpand" or "expand", in that it is structure->structure?
+o Options for modify:
+  1. take 3 args, whoo! unusable power!
+     Keep things separate for now -- easy to provide ease later
+     But this is really ugly to use, and may provide opporutiny for weird errors
+  2. take 2 args, use implicit threaded arg as input to digger
+     Why not? Because maybe there's benefit to having no exceptions to the simple rule of . is only used when you say it.
+  3. make modify a macro that does crazy things
+     (basically 2 in macroish)
+  4. take 2 args, use the root of the first arg nav as the seed of the reduce
+     Can't seem to exract root using modify, unless we provide a special value
+     for acc, so maybe just provide a new method on the nav protocol instead
+     - a problem with this is t37: (modify (select . (> . 0)) #(* % 2))
+       That is, when select wants to remove something, it returns an empty
+       stream, leaving modify nothing to find the root of.  I suppose we could
+       have navs play in list-monads; this would allow a each-lens and an
+       empty-nav (the latter would have an origin, but navigate to an empty
+       stream)
+  5. take 2 args, use the root of the first nav (like 4) unless there are no navs (the navs didn't explode and require reduce, but instead collapsed to nothing) ... now we have no nav to get an origin of so we peek at . after all. :-(
+  We don't have the most principled argument against 1, but it sure looked bad
+  in our tests. So we choose 2/3, basically the same jq.
+o Discussed how modify could add another link in the nav chain, until `navigate` is called
+o jq is about modify. modify is about reducing across a stream of navs, apply an
+  update function to the navigate of each and lens-putting the result into the
+  implicit arg. If you take list-monad behavior out of modify, you end up with
+  modify* which takes 3 args, one of them a scarily-arbitrary base, and does
+  just one update (no reduce)
+o If your only have | (no ->) you would be tempted to use it for everything
+** 2021-03-01
+o Discussed collect-into vs collect. Latter would return a sequential (lazy sez? vector?)
+  (cq/do (into {} (collect (& [10 20] [30 40]))))
+o Discussed implicit arg again, found only: get, slice, all.  They all return navs!
+  We could stack using Clojure's ->, to keep our purity but have the stacking feeling of jq navs
+  Wrote t63
+o jq-compat + jq-compiler top level emits clojure code that passes all jq tests
+  sister layer cq convenience layer:  and lens library transliteratable between jq and cq
+  o lens library (protocol)
+    o clojure-compatible lenses (vectors, maps, sets)
+    o jq-compatible lenses
+  o mapcat augment library: deep-walking macro, auto-lift, combinations, collect
+o "If jq were in Clojure, what would it look like?"
+  Why not use jq syntax, like regex?
+    Running thread of things where syntax pushed one solution (or confusion) where we can consider alternatives
+      arrays had to flatten (because comma was stream and also array constructor)
+      infix modify hides the fact that the left-argument must fully describe the navigation
+    What's so great about mapcat?  power of map, filter, concat
+o Tension between explicit navigate (wordy, no magic) and auto-navigate (applied
+  where? magic complected into list-monad macro)
 ** 2021-02-26
 o Discussed the flattening behavior of sequences in [vector] constructors
 o Do we want to lift vector to get combinatorics and multiple returns?
