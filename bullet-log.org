@@ -28,8 +28,108 @@ Maybe don't complain (Clojure complains on empty vectors for update, and we hate
   oo says make an object (parts are hidden, "enapsulated")
   functional programmers say it's all data (you can see the data parts)
   jq/cq give us a different way to describe partial-wholes: compare to lazy seq pipelines and transducers?
+** Things we don't like about jq
+*** infix syntax with operator precenence that you're gonna hafta look up
+*** functions that use or do not use . without any rhyme
+*** only way to collect a stream is with array syntax, thus also you can't create arrays with combinatorics
+*** there is a symmetry between span and collect that you can't see because jq's collect [] is not multi-arity
+** First talk outline
+*** Intro/context
+"jq is powerful -- what if we had that power in Clojure?"
+*** outline
+*** motivate the audience
+**** mutable data envy
+a[0][1][2]
+a[0][1][2] = 42
 
+(get-in a [0 1 2])
+(assoc-in a [0 1 2] 42)
+
+**** expressive querying
+**** jq provides both! peanut butter choclate
+**** But, we don't like jq because JSON only, messy syntax, and unextensible
+*** Fundamentals of cq
+**** Stream primitives: | (pipe), & (span), collect
+**** Nav primitives: pick, slice, path
+**** Combining them: each, modify, assign
+**** Normal functions
+*** cq example
+**** simple examples
+**** power of span
+**** one decent real world example
+*** Conclusion
 * Daily
+** 2021-03-08
+o Discuss talk
+. remove synonyms so that | & and collect are the only three names
+o There is a relationship between | and & in how they cause things to be called multiple times:
+    (& a b c)
+    (| a (& 1 2) c)
+
+    (f (g x))
+
+    ;; These are the same for auto-lifted g/f:
+    (| x (g .) (f .))
+    (f (& (g (& x))))
+
+    ;; But not for stream-aware fns like collect:
+    (| (& 1 2 3) (collect .)) ;=> [1] [2] [3]
+    (collect (& 1 2 3))  ;=> [1 2 3]
+    (collect ^:$ (& 1 2 3))  ;=> [1] [2] [3]
+
+    (^:not-stream-aware collect (& 1 2 3))
+  This may be why they both "feel" right as punctuation.
+
+    (& (a .) (b .))
+    (?mc (& a b) .)
+
+    (comment
+      (| x (g .) (f (collect .)))
+      (mapcat #(f (collect %)) (mapcat g x)))
+
+    What if the "stream-aware" were per-parameter metadata?  But that's just
+    `collect` on that parameter (or nav-aware collect), but beware navs embedded
+    in deep data. Then pipe would be doing the ->-like rewriting, but nothing
+    else special -- you could use mapcat to get the same beahvior yourself.
+o Potential axis for grouping functions:
+  stream-aware / not
+  nav-aware / not
+  macro / fn
+  paired operations
+    inverse: collect/each
+    update: modify/assign
+    navigate: pick/slice
+    unpaired: path
+  consumes dot (modify, assign) / not
+  rebinds dot (modify, |) / not
+
+** 2021-03-06
+o Initial talk outline
+o discuss let (stream-aware local variables??)
+          #_#_ ;; This is not right:
+          let* (let [[bindings & body] args]
+                 `(let* [~@(apply concat
+                                  (for [[sym valform] (partition 2 bindings)]
+                                    [sym (expand-form valform)]))]
+                    ~@(map expand-form body)))
+  Dynamic metadata option. Change leaf case of go macro to check metadata on
+  list to see if it's supposed to be a stream or not.
+    `(let [x# ~form]
+            (if (-> x# meta :stream?)
+                x#
+                (with-meta (list x#) {:stream? true}))
+o Discussed functions inside of our magical cq land. One open question is: how
+  should we support conveninent cq style functions.
+** 2021-03-04
+. write a nav-pick that works on vectors, lists, lazy seqs, maps, sets, etc.
+. change each to use nav-pick
++ implement collect in monadland, banish cq/first DONE
++ change expand-form to understand ^:cq/nav DONE
++ make (go (mapcat #(+ % 10) (collect (& 1 2 3)))) work DONE
+- If we are going to make regular clojure functions like first, take, etc interoperate using (collect), maybe collect could get a symbol like (|) (pipe) and (&) (span)? For example: '$'.
+. make explict wordy versions of (|) and (&). Useful for teaching?
+- Hypothesis: & concat is a relic of jq, and our primitive should do combinations producing a stream. Example: (& (& 1 2) (& 3 4)) => (1 2 3 4) or .... nothing. I got nothing. This a dumb hypothisis.
+- Hypothesis: ^:stream-aware (etc.) metadata only makes sense on functions, not macros. Macros must be either agnostic or aware of all the things and handle them properly.
 ** 2021-03-03
 o Attempted to make macro | just rebind ., with no mapcat
   Found that this then requires many other things to do it themselves. Default lifted fns are fine, as they use combinations on args, possibly including . but it doesn't really matter.
@@ -41,6 +141,15 @@ o With auto-lift, why do we want to collide/overwrite Clojure's get?
   To avoid explaing why all other Clojure word are autolifted by get is replaced, we can:
   - provide nav/nth and nav/get with Clojure-like semantics for each
   - provide fancy short new nav fn that works across lists and maps; new semantics, new short name, "feels" like jq but doesn't have to follow slavishly as we can provide jq-get to do that.
+o Why a deep code-walking macro?
+  - Autolift all Clojure fns
+  - Our own functions can more clearly say what they know about (nav vs list) and let the macro fix anything they don't understand (piecemeal auto-lifting)
+  - Such a macro has an opportunity to do some post-processing of the form tree to optimize away redudant code
+  - Output of a macro may be easier to understand than a tree of monadic fns (without extra emit machinery)
+o Disussed optimizer. Agreed that we'll start with emiting real Clojure forms,
+and attempt to optimize that as a late step. But if we find we want to add extra
+info to the emitted data, we should switch to an AST of our own, and emit to
+forms later.
 ** 2021-03-02
 o Is "invoke" more like "read" than "eval"?
   but read is char-stream->structured data, so not quite.
